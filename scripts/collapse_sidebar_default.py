@@ -11,6 +11,8 @@ MARKER = "paper-sidebar-collapsed-default"
 STYLE_HTML = """<style type="text/css">
 #sidebar, #sidebar.opened { display: none !important; }
 #sidebar.user-opened { display: block !important; }
+#page-container { left: 0 !important; }
+#sidebar.user-opened + #page-container { left: 250px !important; }
 </style>"""
 
 

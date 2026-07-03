@@ -13,7 +13,10 @@ ROOT = Path(__file__).parent.parent
 HTML_DIR = ROOT / "archive" / "_unsorted" / "Library" / "01_curated" / "html"
 
 OLD_CSS = "#sidebar { display: none !important; }\n#sidebar.opened { display: block; }"
-NEW_CSS = "#sidebar, #sidebar.opened { display: none !important; }\n#sidebar.user-opened { display: block !important; }"
+NEW_CSS = """#sidebar, #sidebar.opened { display: none !important; }
+#sidebar.user-opened { display: block !important; }
+#page-container { left: 0 !important; }
+#sidebar.user-opened + #page-container { left: 250px !important; }"""
 
 OLD_TOGGLE = "var open = sidebar.classList.toggle('opened');"
 NEW_TOGGLE = "var open = sidebar.classList.toggle('user-opened');"

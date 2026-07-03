@@ -12,6 +12,8 @@ BUTTON_HTML = """<button id="paper-sidebar-toggle" type="button" aria-label="Tog
 STYLE_HTML = """<style type="text/css">
 #sidebar, #sidebar.opened { display: none !important; }
 #sidebar.user-opened { display: block !important; }
+#page-container { left: 0 !important; }
+#sidebar.user-opened + #page-container { left: 250px !important; }
 #paper-sidebar-toggle {
   position: fixed;
   top: 8px;
