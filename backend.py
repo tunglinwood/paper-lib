@@ -58,9 +58,11 @@ async def global_exception_handler(request: Request, exc: Exception):
 ROOT = Path(__file__).parent
 UPLOAD_DIR = ROOT / "archive" / "_unsorted" / "Library" / "01_curated" / "original"
 HTML_DIR = ROOT / "archive" / "_unsorted" / "Library" / "01_curated" / "html"
+PDF2HTMLEX_DATA_DIR = ROOT / "pdf2htmlEX-template"
 DOCKER_IMAGE = "pdf2htmlex/pdf2htmlex:0.18.8.rc2-master-20200820-ubuntu-20.04-x86_64"
 
 _PDF2HTMLEX_FLAGS = [
+    "--data-dir", str(PDF2HTMLEX_DATA_DIR.resolve()),
     "--embed-css", "1",
     "--embed-font", "1",
     "--embed-image", "1",
@@ -75,9 +77,11 @@ def _build_pdf2htmlEX_cmd(pdf_path: Path) -> list[str]:
     """Return a pdf2htmlEX command list. Prefer the native binary; fall back to Docker."""
     if shutil.which("pdf2htmlEX"):
         return ["pdf2htmlEX", *_PDF2HTMLEX_FLAGS, str(pdf_path)]
+    data_dir_container = "/pdf2htmlEX-template"
     return [
         "docker", "run", "--rm",
         "-v", f"{pdf_path.parent}:/pdf",
+        "-v", f"{PDF2HTMLEX_DATA_DIR.resolve()}:{data_dir_container}:ro",
         "-w", "/pdf",
         DOCKER_IMAGE,
         *_PDF2HTMLEX_FLAGS,
@@ -1009,7 +1013,6 @@ async def upload_and_crawl(file: UploadFile = File(...), admin_user: dict = Depe
                 if generated.stat().st_size > 50 * 1024 * 1024:
                     raise RuntimeError(f"HTML output too large: {generated.stat().st_size / (1024*1024):.0f}MB")
                 shutil.move(str(generated), str(html_output))
-                _inject_download_button(html_output)
 
         try:
             await asyncio.to_thread(_run_conversion)
@@ -1188,7 +1191,6 @@ async def generate_html(request: Request, admin_user: dict = Depends(require_adm
             if not generated.exists():
                 raise RuntimeError("pdf2htmlEX produced no output file")
             shutil.move(str(generated), str(output_path))
-            _inject_download_button(output_path)
 
     try:
         await asyncio.to_thread(_run_conversion)
