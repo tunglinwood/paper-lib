@@ -243,8 +243,8 @@ function setupAuthUI() {
             authBtn.style.display = 'inline-block';
             adminLink.style.display = isAdmin() ? 'inline-block' : 'none';
         } else {
-            authBtn.textContent = t('loginBtn');
-            authBtn.style.display = 'inline-block';
+            // Hide auth button when not logged in; user is redirected to /login by requireAuth
+            authBtn.style.display = 'none';
             adminLink.style.display = 'none';
         }
     };
