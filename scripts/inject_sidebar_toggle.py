@@ -10,6 +10,8 @@ HTML_DIR = ROOT / "archive" / "_unsorted" / "Library" / "01_curated" / "html"
 BUTTON_HTML = """<button id="paper-sidebar-toggle" type="button" aria-label="Toggle outline">☰ Outline</button>"""
 
 STYLE_HTML = """<style type="text/css">
+#sidebar, #sidebar.opened { display: none !important; }
+#sidebar.user-opened { display: block !important; }
 #paper-sidebar-toggle {
   position: fixed;
   top: 8px;
@@ -41,7 +43,7 @@ SCRIPT_HTML = """<script type="text/javascript">
   var sidebar = document.getElementById('sidebar');
   if (!btn || !sidebar) return;
   btn.addEventListener('click', function () {
-    var open = sidebar.classList.toggle('opened');
+    var open = sidebar.classList.toggle('user-opened');
     document.body.classList.toggle('sidebar-open', open);
     btn.textContent = open ? '✕ Close' : '☰ Outline';
   });

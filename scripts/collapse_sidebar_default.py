@@ -9,8 +9,8 @@ HTML_DIR = ROOT / "archive" / "_unsorted" / "Library" / "01_curated" / "html"
 
 MARKER = "paper-sidebar-collapsed-default"
 STYLE_HTML = """<style type="text/css">
-#sidebar { display: none; }
-#sidebar.opened { display: block; }
+#sidebar, #sidebar.opened { display: none !important; }
+#sidebar.user-opened { display: block !important; }
 </style>"""
 
 
