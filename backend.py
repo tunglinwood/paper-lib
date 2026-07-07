@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Optional
 
@@ -1270,22 +1271,28 @@ async def serve_login_html():
 # --- HTML Paper Serving ---
 HTML_PAPER_DIR = ROOT / "archive" / "_unsorted" / "Library" / "01_curated" / "html"
 
-async def _require_user_for_archive(full_path: str, user: Optional[dict] = Depends(get_current_user)) -> Optional[dict]:
-    """Protect paper files under /archive/ while keeping other static files public."""
-    if full_path.startswith("archive/") and not user:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    return user
+def _login_redirect(request: Request) -> RedirectResponse:
+    next_url = urllib.parse.quote(request.url.path + (request.url.query and f"?{request.url.query}" or ""), safe="")
+    return RedirectResponse(url=f"/login.html?next={next_url}", status_code=302)
 
 
 @app.get("/papers/{paper_id}.html")
-async def serve_paper_html(paper_id: str, user: dict = Depends(require_user)):
+async def serve_paper_html(paper_id: str, request: Request):
+    user = await get_current_user(request)
+    if not user:
+        return _login_redirect(request)
     file_path = HTML_PAPER_DIR / f"{paper_id}.html"
     if file_path.is_file():
         return _file_response(file_path, "text/html")
     raise HTTPException(status_code=404, detail="HTML version not found")
 
 @app.get("/{full_path:path}")
-async def serve_static(full_path: str, user: Optional[dict] = Depends(_require_user_for_archive)):
+async def serve_static(full_path: str, request: Request):
+    """Serve static files; protect paper files under /archive/."""
+    if full_path.startswith("archive/"):
+        user = await get_current_user(request)
+        if not user:
+            return _login_redirect(request)
     file_path = ROOT / full_path
     if file_path.is_file():
         ext = file_path.suffix
