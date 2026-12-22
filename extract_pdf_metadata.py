@@ -1,28 +1,26 @@
 #!/usr/bin/env python3
 """
 Extract paper metadata from a PDF or HTML file using:
-1. Text extraction:
-   - PDF mode: crawl4ai NaivePDFProcessorStrategy to extract text from first pages
-   - HTML mode: stdlib html.parser to extract text from pdf2htmlEX-generated HTML
-2. Local multimodal LLM (localhost:8000/v1, glm-4.5-air) to extract structured metadata
+1. Text extraction from HTML (preferred) or PDF via `extract_text.py`
+2. Local LLM (hua-llm) to extract structured metadata
 """
 import argparse
 import json
 import os
 import re
 import sys
-from html.parser import HTMLParser
 from pathlib import Path
 
 import requests
-from crawl4ai.processors.pdf.processor import NaivePDFProcessorStrategy
+
+from extract_text import extract_html_text, extract_pdf_text
 
 LLM_BASE = os.getenv("LLM_BASE_URL", "http://223.108.218.44:54001/v1")
 LLM_MODEL = os.getenv("LLM_MODEL", "hua-llm")
-LLM_API_KEY = os.getenv("LLM_API_KEY", "sk-v-FMlAezr7Y9GjHKwdjdWA")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 
 EXTRACTION_PROMPT = """You are a research paper metadata extractor.
-Given the text extracted from the first pages of a research paper PDF, extract the following fields and return them as a single JSON object.
+Given the text extracted from the first pages of a research paper, extract the following fields and return them as a single JSON object.
 
 Required JSON schema:
 {
@@ -47,89 +45,19 @@ Output ONLY valid JSON. Do not wrap in markdown fences. No explanations before o
 """
 
 
-def extract_pdf_text(pdf_path: str) -> str:
-    """Use crawl4ai NaivePDFProcessorStrategy to extract text from PDF first pages."""
-    strategy = NaivePDFProcessorStrategy(extract_images=False, save_images_locally=False)
-    result = strategy.process_batch(Path(pdf_path))
-
-    texts = []
-    for page in result.pages[:3]:
-        raw = page.raw_text.strip()
-        if raw:
-            # Remove unicode replacement characters and clean up
-            cleaned = raw.replace('�', '').replace('\x00', '')
-            # Normalize whitespace: collapse multiple spaces/newlines
-            cleaned = re.sub(r'\s+', ' ', cleaned).strip()
-            if cleaned:
-                texts.append(cleaned)
-
-    return "\n\n".join(texts)
-
-
-class _HTMLTextExtractor(HTMLParser):
-    """Strip HTML tags, keeping text content. Skip script/style/head blocks."""
-    _SKIP_TAGS = {'script', 'style', 'head'}
-    _BLOCK_TAGS = {'p', 'div', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'tr', 'blockquote'}
-
-    def __init__(self):
-        super().__init__()
-        self._parts = []
-        self._skip_depth = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in self._SKIP_TAGS:
-            self._skip_depth += 1
-        if tag in self._BLOCK_TAGS:
-            self._parts.append('\n')
-
-    def handle_endtag(self, tag):
-        if tag in self._SKIP_TAGS and self._skip_depth > 0:
-            self._skip_depth -= 1
-        if tag in self._BLOCK_TAGS:
-            self._parts.append('\n')
-
-    def handle_data(self, data):
-        if self._skip_depth == 0:
-            self._parts.append(data)
-
-    def get_text(self):
-        return ''.join(self._parts)
-
-
-def extract_html_text(html_path: str) -> str:
-    """Extract clean text from an HTML file (e.g. pdf2htmlEX output)."""
-    with open(html_path, 'r', encoding='utf-8', errors='replace') as f:
-        html_content = f.read()
-
-    extractor = _HTMLTextExtractor()
-    extractor.feed(html_content)
-    raw = extractor.get_text()
-
-    # Normalize whitespace: collapse runs of spaces/tabs, keep paragraph breaks
-    lines = []
-    for line in raw.split('\n'):
-        cleaned = re.sub(r'[ \t]+', ' ', line).strip()
-        if cleaned:
-            lines.append(cleaned)
-
-    # Collapse 3+ consecutive blank lines into 2
-    text = '\n'.join(lines)
-    text = re.sub(r'\n{3,}', '\n\n', text)
-    return text.strip()
-
-
 def extract_metadata(text: str) -> dict:
-    """Use local LLM to extract structured paper metadata from PDF text."""
+    """Use local LLM to extract structured paper metadata from text."""
     resp = requests.post(
         f"{LLM_BASE}/chat/completions",
         headers={"Authorization": f"Bearer {LLM_API_KEY}"},
         json={
             "model": LLM_MODEL,
             "messages": [
-                {"role": "user", "content": f"{EXTRACTION_PROMPT}\n\n---\n\nExtracted PDF text:\n{text[:100000]}"},
+                {"role": "user", "content": f"{EXTRACTION_PROMPT}\n\n---\n\nExtracted text:\n{text[:100000]}"},
             ],
             "temperature": 0.1,
             "max_tokens": 4096,
+            "chat-template-kwargs": {"enable_thinking": False},
         },
         timeout=300,
     )

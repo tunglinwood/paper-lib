@@ -104,7 +104,8 @@ function serveFile(res, filePath) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  const host = req.headers.host || 'localhost';
+  const url = new URL(req.url, `http://${host}`);
 
   if (req.method === "OPTIONS") {
     res.writeHead(204, CORS_HEADERS);
@@ -113,7 +114,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/papers/")) {
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/papers/") || url.pathname.startsWith("/chat-exports/")) {
       await proxyToBackend(req, res, getTargetUrl(url));
       return;
     }
@@ -146,7 +147,28 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const filePath = path.join(__dirname, url.pathname === "/" ? "index.html" : url.pathname);
+    if (url.pathname === "/faq" || url.pathname === "/faq/") {
+      const faqFile = path.join(__dirname, "faq.html");
+      if (fs.existsSync(faqFile)) {
+        serveFile(res, faqFile);
+        return;
+      }
+    }
+
+    if (url.pathname === "/faq.html") {
+      res.writeHead(301, { Location: "/faq" });
+      res.end();
+      return;
+    }
+
+    if (url.pathname === "/items" || url.pathname === "/items/" || url.pathname === "/items.html") {
+      res.writeHead(301, { Location: "/faq" });
+      res.end();
+      return;
+    }
+
+    const pathname = decodeURIComponent(url.pathname);
+    const filePath = path.join(__dirname, pathname === "/" ? "index.html" : pathname);
     const resolvedPath = path.resolve(filePath);
     const rootPath = path.resolve(__dirname);
 

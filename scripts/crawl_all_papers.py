@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """
-Crawl all papers with crawl4ai: extract full PDF text and update metadata via LLM.
-Stores full_text in papers.db and updates missing metadata fields (title, authors, year, venue, doi, abstract).
+Backfill full text and metadata for all papers.
+
+- Extracts text from the converted HTML file when available, falling back to PDF.
+- Optionally uses the configured LLM to clean the extracted full text.
+- Uses the configured LLM to extract missing metadata fields.
+- Writes full_text and updated metadata to SQLite papers.db.
 
 Usage:
     uv run python scripts/crawl_all_papers.py            # Process all papers
     uv run python scripts/crawl_all_papers.py --resume   # Skip papers that already have full_text
+    uv run python scripts/crawl_all_papers.py --clean    # Clean extracted text with LLM
 """
 import argparse
 import json
@@ -17,24 +22,26 @@ import time
 from pathlib import Path
 
 import requests
-from bs4 import BeautifulSoup
-from crawl4ai.processors.pdf.processor import NaivePDFProcessorStrategy
+
+# Allow imports from the project root when this script is run directly.
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from extract_text import extract_paper_text, clean_text_with_llm
 
 # --- Config ---
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "papers.db"
-PDF_BASE = ROOT / "archive" / "_unsorted" / "Library"
-HTML_DIR = ROOT / "archive" / "_unsorted" / "Library" / "01_curated" / "html"
 
 LLM_BASE = os.getenv("LLM_BASE_URL", "http://223.108.218.44:54001/v1")
 LLM_MODEL = os.getenv("LLM_MODEL", "hua-llm")
-LLM_API_KEY = os.getenv("LLM_API_KEY", "sk-v-FMlAezr7Y9GjHKwdjdWA")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 
-MAX_PAGES = 50
 MAX_TEXT_CHARS = 100_000  # Max text sent to LLM for metadata extraction
 
 EXTRACTION_PROMPT = """You are a research paper metadata extractor.
-Given the text extracted from the first pages of a research paper PDF, extract the following fields and return them as a single JSON object.
+Given the text extracted from a research paper, extract the following fields and return them as a single JSON object.
 
 Required JSON schema:
 {
@@ -78,62 +85,19 @@ def row_to_dict(row):
     return d
 
 
-def extract_full_text(pdf_path: str) -> str:
-    """Extract full text from PDF using crawl4ai NaivePDFProcessorStrategy."""
-    strategy = NaivePDFProcessorStrategy(extract_images=False, save_images_locally=False)
-    result = strategy.process_batch(Path(pdf_path))
-
-    texts = []
-    for page in result.pages[:MAX_PAGES]:
-        raw = page.raw_text.strip()
-        if raw:
-            cleaned = raw.replace("", "").replace("\x00", "")
-            cleaned = "".join(c for c in cleaned if not (0xD800 <= ord(c) <= 0xDFFF))
-            cleaned = re.sub(r"\s+", " ", cleaned).strip()
-            if cleaned:
-                texts.append(cleaned)
-
-    return "\n\n".join(texts)
-
-
-def extract_full_text_from_html(html_path: Path) -> str:
-    """Extract readable text from a pdf2htmlEX-generated HTML file."""
-    html = html_path.read_text(encoding="utf-8", errors="ignore")
-    soup = BeautifulSoup(html, "html.parser")
-
-    # Remove script/style/nav tags that contain no paper text
-    for tag in soup(["script", "style", "noscript"]):
-        tag.decompose()
-
-    text = soup.get_text(separator="\n")
-    lines = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        line = re.sub(r"\s+", " ", line)
-        if line:
-            lines.append(line)
-
-    full = "\n\n".join(lines)
-    # Remove surrogate-like characters and null bytes
-    full = "".join(c for c in full if not (0xD800 <= ord(c) <= 0xDFFF))
-    full = full.replace("\x00", "")
-    return full
-
-
 def extract_metadata(text: str) -> dict:
-    """Use local LLM to extract structured paper metadata from PDF text."""
+    """Use local LLM to extract structured paper metadata from text."""
     resp = requests.post(
         f"{LLM_BASE}/chat/completions",
         headers={"Authorization": f"Bearer {LLM_API_KEY}"},
         json={
             "model": LLM_MODEL,
             "messages": [
-                {"role": "user", "content": f"{EXTRACTION_PROMPT}\n\n---\n\nExtracted PDF text:\n{text[:MAX_TEXT_CHARS]}"},
+                {"role": "user", "content": f"{EXTRACTION_PROMPT}\n\n---\n\nExtracted text:\n{text[:MAX_TEXT_CHARS]}"},
             ],
             "temperature": 0.1,
             "max_tokens": 4096,
+            "chat-template-kwargs": {"enable_thinking": False},
         },
         timeout=300,
     )
@@ -168,7 +132,6 @@ def extract_metadata(text: str) -> dict:
             except json.JSONDecodeError:
                 pass
 
-        # Fallback
         print(f"[WARN] JSON parse failed, using fallback", file=sys.stderr)
         fallback = {"title": None, "authors": [], "year": None, "venue": None, "doi": None, "abstract": None}
         doi_match = re.search(r'10\.\d{4,}[^\s"]+', content)
@@ -186,150 +149,114 @@ def extract_metadata(text: str) -> dict:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Crawl all papers with crawl4ai")
+    parser = argparse.ArgumentParser(description="Backfill full text and metadata for all papers")
     parser.add_argument("--resume", action="store_true", help="Skip papers that already have full_text")
+    parser.add_argument("--clean", action="store_true", help="Use LLM to clean extracted text before storage and metadata extraction")
     args = parser.parse_args()
 
     conn = get_db()
-    papers = conn.execute("SELECT * FROM papers").fetchall()
-    paper_dicts = [row_to_dict(r) for r in papers]
+    papers = [row_to_dict(r) for r in conn.execute("SELECT * FROM papers").fetchall()]
     conn.close()
 
-    print(f"Loaded {len(paper_dicts)} papers from papers.db", file=sys.stderr)
+    print(f"Loaded {len(papers)} papers from papers.db", file=sys.stderr)
 
     if args.resume:
-        # Check which papers already have full_text
-        conn = get_db()
-        existing = set()
-        for row in conn.execute("SELECT paper_id FROM papers WHERE full_text IS NOT NULL AND full_text != ''").fetchall():
-            existing.add(row[0])
-        conn.close()
-        paper_dicts = [p for p in paper_dicts if p["paper_id"] not in existing]
-        print(f"Skipping {len(paper_dicts) - len(paper_dicts) + (len(paper_dicts) - len([p for p in paper_dicts if p['paper_id'] not in existing]))} already-crawled papers" if args.resume else "", file=sys.stderr)
-        # Re-filter properly
-        conn = get_db()
-        all_papers = conn.execute("SELECT * FROM papers").fetchall()
-        all_dicts = [row_to_dict(r) for r in all_papers]
-        conn.close()
-        paper_dicts = [p for p in all_dicts if p["paper_id"] in existing or (p["full_text"] and len(str(p["full_text"])) > 10)]
-        # Simpler approach:
-        paper_dicts = all_dicts
-        skipped_count = 0
-        new_papers = []
-        for p in paper_dicts:
-            if p.get("full_text") and len(str(p["full_text"])) > 10:
-                skipped_count += 1
-                continue
-            new_papers.append(p)
-        paper_dicts = new_papers
-        print(f"Skipping {skipped_count} already-crawled papers", file=sys.stderr)
+        skipped = [p for p in papers if p.get("full_text") and len(str(p["full_text"])) > 10]
+        papers = [p for p in papers if not (p.get("full_text") and len(str(p["full_text"])) > 10)]
+        print(f"Skipping {len(skipped)} already-crawled papers", file=sys.stderr)
 
     success_count = 0
     fail_count = 0
     skip_count = 0
 
-    for idx, paper in enumerate(paper_dicts, 1):
+    for idx, paper in enumerate(papers, 1):
         paper_id = paper.get("paper_id", "")
-        file_path = paper.get("file_path", "")
-
         if not paper_id:
             skip_count += 1
-            print(f"[{idx}/{len(paper_dicts)}] SKIP {paper.get('title', 'N/A')[:40]}... (no paper_id)", file=sys.stderr)
+            print(f"[{idx}/{len(papers)}] SKIP (no paper_id)", file=sys.stderr)
             continue
 
-        # Prefer the converted HTML file; fall back to PDF if HTML is missing
-        html_path = HTML_DIR / f"{paper_id}.html"
-        pdf_path = None
-        if file_path:
-            pdf_path = PDF_BASE / file_path
-
-        if html_path.exists():
-            source_path = html_path
-            source_type = "html"
-        elif pdf_path and pdf_path.exists():
-            source_path = pdf_path
-            source_type = "pdf"
-            # Skip very large PDFs
-            file_size_mb = source_path.stat().st_size / (1024 * 1024)
-            if file_size_mb > 100:
-                skip_count += 1
-                print(f"[{idx}/{len(paper_dicts)}] SKIP {paper.get('title', 'N/A')[:40]}... (too large: {file_size_mb:.0f}MB)", file=sys.stderr)
-                continue
-        else:
-            skip_count += 1
-            print(f"[{idx}/{len(paper_dicts)}] SKIP {paper.get('title', 'N/A')[:40]}... (source not found)", file=sys.stderr)
-            continue
-
-        title = paper.get("title", "Untitled")[:60]
-        print(f"[{idx}/{len(paper_dicts)}] Crawling: {title}...", file=sys.stderr)
+        print(f"[{idx}/{len(papers)}] {paper.get('title', 'Untitled')[:60]}...", file=sys.stderr)
 
         try:
-            # Step 1: Extract full text from HTML or PDF
+            # Extract text from HTML (preferred) or PDF
             t0 = time.time()
-            if source_type == "html":
-                full_text = extract_full_text_from_html(source_path)
-            else:
-                full_text = extract_full_text(str(source_path))
+            full_text = extract_paper_text(paper, prefer_html=True)
             elapsed = time.time() - t0
-            print(f"      Extracted {len(full_text)} chars from {source_type} in {elapsed:.1f}s", file=sys.stderr)
+            print(f"      Extracted {len(full_text)} chars in {elapsed:.1f}s", file=sys.stderr)
 
             if not full_text:
-                print(f"      No text extracted", file=sys.stderr)
-                fail_count += 1
+                print(f"      SKIP: no text", file=sys.stderr)
+                skip_count += 1
                 continue
 
-            # Step 2: Extract metadata via LLM
-            t0 = time.time()
-            metadata = extract_metadata(full_text)
-            elapsed = time.time() - t0
-            print(f"      Metadata extracted in {elapsed:.1f}s", file=sys.stderr)
+            if args.clean:
+                t0 = time.time()
+                full_text = clean_text_with_llm(full_text)
+                elapsed = time.time() - t0
+                print(f"      Cleaned to {len(full_text)} chars in {elapsed:.1f}s", file=sys.stderr)
 
-            # Step 3: Update database
-            updates = {"full_text": full_text}
+            # Extract missing metadata via LLM
+            has_title = bool(paper.get("title") and str(paper.get("title")).strip())
+            has_authors = bool(paper.get("authors") and len(paper.get("authors", [])) > 0)
+            has_venue = bool(paper.get("venue") and str(paper.get("venue")).strip())
+            has_year = bool(paper.get("year"))
+            has_doi = bool(paper.get("doi") and str(paper.get("doi")).strip())
+            has_abstract = bool(paper.get("abstract") and str(paper.get("abstract")).strip())
 
-            # Only update metadata fields if they're currently empty/null
-            if not (paper.get("title") and str(paper["title"]).strip()) and metadata.get("title"):
-                updates["title"] = metadata["title"]
-            if not paper.get("authors") and metadata.get("authors"):
-                updates["authors"] = json.dumps(metadata["authors"], ensure_ascii=False)
-            if not paper.get("year") and metadata.get("year"):
-                updates["year"] = metadata["year"]
-            if not (paper.get("venue") and str(paper.get("venue", "")).strip()) and metadata.get("venue"):
-                updates["venue"] = metadata["venue"]
-            if not (paper.get("doi") and str(paper.get("doi", "")).strip()) and metadata.get("doi"):
-                updates["doi"] = metadata["doi"]
-            if not (paper.get("abstract") and str(paper.get("abstract", "")).strip()) and metadata.get("abstract"):
-                updates["abstract"] = metadata["abstract"]
+            updates = {}
+            if not (has_title and has_authors and has_venue and has_year and has_doi and has_abstract):
+                print(f"      Extracting metadata via LLM...", file=sys.stderr)
+                metadata = extract_metadata(full_text)
 
-            # Write to SQLite
-            db = get_db()
-            set_clauses = [f"{k} = ?" for k in updates]
-            set_clauses.append("updated_at = datetime('now')")
-            vals = list(updates.values()) + [paper_id]
-            db.execute(
-                f"UPDATE papers SET {', '.join(set_clauses)} WHERE paper_id = ?",
-                vals,
-            )
-            db.commit()
-            db.close()
+                if not has_title and metadata.get("title"):
+                    updates["title"] = metadata["title"]
+                    print(f"      + title: {metadata['title'][:60]}...", file=sys.stderr)
 
-            # Log what changed
-            new_fields = [k for k in updates if k != "full_text"]
-            if new_fields:
-                print(f"      Updated: {', '.join(new_fields)}", file=sys.stderr)
-            else:
-                print(f"      full_text only (metadata already present)", file=sys.stderr)
+                if not has_authors and metadata.get("authors"):
+                    updates["authors"] = json.dumps(metadata["authors"], ensure_ascii=False)
+                    print(f"      + authors: {metadata['authors'][:5]}", file=sys.stderr)
+
+                if not has_venue and metadata.get("venue"):
+                    updates["venue"] = metadata["venue"]
+                    print(f"      + venue: {metadata['venue']}", file=sys.stderr)
+
+                if not has_year and metadata.get("year"):
+                    updates["year"] = int(metadata["year"])
+                    print(f"      + year: {metadata['year']}", file=sys.stderr)
+
+                if not has_doi and metadata.get("doi"):
+                    updates["doi"] = metadata["doi"]
+                    print(f"      + doi: {metadata['doi']}", file=sys.stderr)
+
+                if not has_abstract and metadata.get("abstract"):
+                    updates["abstract"] = metadata["abstract"]
+                    print(f"      + abstract: {metadata['abstract'][:60]}...", file=sys.stderr)
+
+            # Always store/overwrite full_text
+            updates["full_text"] = full_text
+
+            if updates:
+                db = get_db()
+                set_clauses = [f"{k} = ?" for k in updates]
+                set_clauses.append("updated_at = datetime('now')")
+                vals = list(updates.values()) + [paper_id]
+                db.execute(
+                    f"UPDATE papers SET {', '.join(set_clauses)} WHERE paper_id = ?",
+                    vals,
+                )
+                db.commit()
+                db.close()
 
             success_count += 1
 
         except Exception as e:
-            print(f"      ERROR: {e}", file=sys.stderr)
             fail_count += 1
+            print(f"      ERROR: {str(e)[:200]}", file=sys.stderr)
 
-        time.sleep(0.3)  # Rate limit between papers
+        time.sleep(0.3)
 
-    print(f"\n{'='*50}", file=sys.stderr)
-    print(f"Done! Success: {success_count}, Failed: {fail_count}, Skipped: {skip_count}", file=sys.stderr)
+    print(f"\nDone! Success: {success_count}, Failed: {fail_count}, Skipped: {skip_count}", file=sys.stderr)
 
 
 if __name__ == "__main__":

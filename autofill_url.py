@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Fetch paper metadata from a URL using local crawl4ai:
-- For direct PDF URLs: download and extract text via NaivePDFProcessorStrategy
-- For regular URLs: crawl with crawl4ai and extract page text
-- Use local LLM (localhost:8000/v1, glm-4.5-air) to extract structured metadata
+Fetch paper metadata from a URL:
+- For direct PDF URLs: download and extract text via pypdf
+- For regular URLs: crawl with remote Crawl4AI service and extract page text
+- Use the configured LLM to extract structured metadata
 """
 import json
 import os
@@ -12,11 +12,11 @@ import tempfile
 from pathlib import Path
 
 import requests
-from crawl4ai.processors.pdf.processor import NaivePDFProcessorStrategy
+from extract_text import extract_pdf_text
 
 LLM_BASE = os.getenv("LLM_BASE_URL", "http://223.108.218.44:54001/v1")
 LLM_MODEL = os.getenv("LLM_MODEL", "hua-llm")
-LLM_API_KEY = os.getenv("LLM_API_KEY", "sk-v-FMlAezr7Y9GjHKwdjdWA")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 
 EXTRACTION_PROMPT = """You are a research paper metadata extractor.
 Given the text extracted from a research paper, extract the following fields and return them as a single JSON object.
@@ -71,18 +71,6 @@ def download_pdf(url: str) -> str:
     return tmp.name
 
 
-def extract_pdf_text(pdf_path: str) -> str:
-    """Use crawl4ai NaivePDFProcessorStrategy to extract text from PDF."""
-    strategy = NaivePDFProcessorStrategy(extract_images=False, save_images_locally=False)
-    result = strategy.process_batch(Path(pdf_path))
-    texts = []
-    for page in result.pages[:3]:
-        raw = page.raw_text.strip()
-        if raw:
-            texts.append(raw)
-    return "\n\n---PAGE BREAK---\n\n".join(texts)
-
-
 def crawl_url(url: str) -> str:
     """Fetch page content via remote Crawl4AI service (local AsyncWebCrawler requires Playwright)."""
     crawl4ai_base = os.getenv("CRAWL4AI_BASE_URL", "http://174.1.21.1:11235")
@@ -108,6 +96,7 @@ def extract_metadata(text: str) -> dict:
             ],
             "temperature": 0.1,
             "max_tokens": 8192,
+            "chat-template-kwargs": {"enable_thinking": False},
         },
         timeout=180,
     )

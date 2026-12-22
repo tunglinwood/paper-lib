@@ -239,11 +239,14 @@ function setupAuthUI() {
 
     const updateUI = () => {
         if (isLoggedIn()) {
+            // Mark as dynamically managed so applyTranslations() does not reset the label to "登录"
+            authBtn.dataset.dynamic = '1';
             authBtn.textContent = t('logoutBtn');
             authBtn.style.display = 'inline-block';
             adminLink.style.display = isAdmin() ? 'inline-block' : 'none';
         } else {
             // Hide auth button when not logged in; user is redirected to /login by requireAuth
+            delete authBtn.dataset.dynamic;
             authBtn.style.display = 'none';
             adminLink.style.display = 'none';
         }

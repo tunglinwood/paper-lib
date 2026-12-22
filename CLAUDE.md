@@ -63,6 +63,10 @@ paper-lib/
 │   ├── search_semantic.py  # CLI pgvector similarity query
 │   ├── create_embedding_table.sql
 │   ├── convert_papers_to_html.py  # Batch PDF→HTML via pdf2htmlEX Docker
+│   ├── mineru_common.py           # Shared MinerU API v4 helpers (submit/upload/poll/download)
+│   ├── convert_papers_to_markdown_mineru.py  # Batch PDF→Markdown via MinerU API (primary)
+│   ├── convert_oversized_mineru.py           # Split+merge for PDFs over MinerU limits (>200 pages/200MB)
+│   ├── convert_papers_to_markdown.py         # Batch PDF→Markdown via local Docling (fallback)
 │   ├── crawl_all_papers.py        # Crawl all papers for metadata
 │   └── migrate_jsonl_to_sqlite.py # JSONL→SQLite migration (one-time)
 ├── run-backend.sh          # PM2 wrapper — starts uvicorn
@@ -129,6 +133,9 @@ All frontend files (HTML, CSS, JS, archive) are **inside** this directory. No pa
 
 **Public API:**
 - `GET /api/papers` — list all papers (excludes `full_text` for lightweight payload; includes `html_path`)
+- `GET /api/papers/{paper_id}/html` — converted HTML file download (title-based filename)
+- `GET /api/papers/{paper_id}/markdown` — Markdown file download (title-based filename)
+- `GET /api/papers/{paper_id}/markdown/content` — Markdown inline as JSON with metadata (for RAG ingestion)
 - `GET /api/paper?paper_id=xxx` — single paper metadata (includes `full_text`)
 - `GET /api/search` — fuzzy search with pagination, filtering, and sorting. Each result includes a `url` field with a direct PDF hyperlink and `html_url` for HTML view. See `docs/search-api.md`
 - `POST /api/search-semantic` — semantic search via pgvector + kalm-emb-12b
@@ -195,6 +202,21 @@ Services use `run-backend.sh` and `run-frontend.sh` as entry points (not direct 
 - Conversion script: `uv run python scripts/convert_papers_to_html.py [--resume] [--workers N]`
 - 10 papers unconverted — their PDF files are missing from disk
 
+### Markdown Paper Conversion (MinerU)
+
+Papers are converted to Markdown for RAG ingestion via the **MinerU Precision API (v4)**:
+- Output: `archive/_unsorted/Library/01_curated/markdown/{paper_id}.md`
+- Served at `GET /api/papers/{paper_id}/markdown` (public, title-based filename)
+- The `markdown_path` field in `papers.db` stores the relative path
+- Token: `MINERU_API_TOKEN` in `.env` — from https://mineru.net/apiManage
+- API limits: 200MB / 200 pages per PDF, max 50 files per batch, 1000 priority pages/day
+- Shared helpers: `scripts/mineru_common.py` (used by both the batch script and `backend.py`)
+- Batch script: `uv run python scripts/convert_papers_to_markdown_mineru.py [--resume] [--limit N] [--dry-run] [--batch-size N] [--ocr] [--paper-ids ...]`
+- Oversized PDFs (>200 pages or >200MB): `uv run python scripts/convert_oversized_mineru.py` — splits into ≤150-page/≤180MB chunks with pypdf, converts each, merges markdown parts in order
+- Failures logged to `01_curated/markdown/_failed.json`
+- Admin on-demand conversion: `POST /api/admin/generate-markdown` (uses MinerU via `convert_single_pdf`)
+- Fallback (no token needed): `scripts/convert_papers_to_markdown.py` uses local Docling — lower quality on scanned PDFs
+
 ### Embeddable Preview
 
 `embed.html` — self-contained page for iframe embedding.
@@ -247,6 +269,9 @@ pm2 restart all
 
 # PDF to HTML conversion (32 workers, skip already-converted)
 uv run python scripts/convert_papers_to_html.py --resume --workers 32
+
+# PDF to Markdown conversion via MinerU API (skip already-converted)
+uv run python scripts/convert_papers_to_markdown_mineru.py --resume
 
 # Python embedding scripts
 uv run python scripts/embed_all_papers.py --resume

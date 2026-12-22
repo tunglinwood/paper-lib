@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FAQ - Paper Library</title>
+    <link rel="stylesheet" href="src/css/base.css">
+    <link rel="stylesheet" href="src/css/layout.css">
+    <link rel="stylesheet" href="src/css/header.css">
+    <link rel="stylesheet" href="src/css/search.css">
+    <link rel="stylesheet" href="src/css/cards.css">
+    <link rel="stylesheet" href="src/css/modal.css">
+    <link rel="stylesheet" href="src/css/loading.css">
+    <link rel="stylesheet" href="src/css/faq.css">
+    <!-- Toast UI Editor -->
+    <link rel="stylesheet" href="https://uicdn.toast.com/editor/latest/toastui-editor.min.css">
+    <script src="https://uicdn.toast.com/editor/latest/toastui-editor-all.min.js" defer></script>
+    <!-- Markdown renderer for card view -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
+</head>
+<body class="faq-editor">
+    <div class="header">
+        <div class="header-text">
+            <h1>FAQ</h1>
+            <p>View and manage the Dorzagliatin FAQ</p>
+        </div>
+        <div class="header-actions" style="display:flex;gap:0.5rem;align-items:center;">
+            <span id="authUser" style="color:#fff;font-size:0.9rem;"></span>
+            <a class="lang-toggle" href="/admin" style="text-decoration:none;">Admin</a>
+            <button class="lang-toggle" id="logoutBtn">Logout</button>
+        </div>
+    </div>
+
+    <div class="search-container faq-search-container">
+        <div class="search-box">
+            <input type="text" id="faqSearchInput" class="search-input" placeholder="Search FAQ...">
+            <button class="search-btn" id="faqSearchBtn">Search</button>
+        </div>
+    </div>
+
+    <div class="container faq-no-sidebar">
+        <main>
+            <div class="papers-header faq-toolbar">
+                <div class="toolbar-left">
+                    <button class="action-btn primary" id="saveBtn">Save</button>
+                    <button class="action-btn ghost" id="cancelBtn">Cancel</button>
+                    <button class="action-btn" id="addItemBtn">Add Item</button>
+                    <button class="action-btn" id="batchDeleteBtn">Batch Delete</button>
+                    <button class="action-btn ghost" id="cancelBatchBtn" style="display:none;">Cancel</button>
+                    <div class="faq-scale-control">
+                        <label for="cardScaleSlider">Size</label>
+                        <input type="range" id="cardScaleSlider" min="1" max="5" step="1" value="3">
+                        <span id="cardScaleValue" class="faq-scale-value">3</span>
+                    </div>
+                </div>
+                <div class="toolbar-right">
+                    <span id="saveStatus" class="save-status"></span>
+                    <span id="lastSaved" class="last-saved"></span>
+                </div>
+            </div>
+
+            <div id="faqLoader" class="loading" style="display:none;">
+                <div class="spinner"></div>
+                <p>Loading FAQ...</p>
+            </div>
+            <div id="faqError" class="faq-error" style="display:none;"></div>
+
+            <div id="faqItemsList" class="faq-items-list cards-mode"></div>
+            <div id="faqSearchResults" class="faq-search-results cards-mode" style="display:none;"></div>
+        </main>
+    </div>
+
+    <div id="itemEditorModal" class="modal">
+        <div class="modal-content faq-modal-dialog">
+            <div class="modal-header">
+                <div>
+                    <h2 style="font-size: 1.3rem; margin-bottom: 0.25rem;">Edit FAQ Item</h2>
+                </div>
+                <button class="modal-close" id="itemModalClose" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="faq-form-fields">
+                    <label class="faq-field-label" for="itemQuestionInput">Question</label>
+                    <input type="text" id="itemQuestionInput" class="faq-text-input">
+
+                    <label class="faq-field-label" for="itemAnswerEditor">Answer</label>
+                    <div id="itemAnswerEditor" class="faq-item-answer-editor"></div>
+
+                    <label class="faq-field-label" for="itemReferencesInput">References (one per line)</label>
+                    <textarea id="itemReferencesInput" class="faq-textarea" rows="4"></textarea>
+                </div>
+            </div>
+            <div class="faq-modal-actions">
+                <button class="action-btn ghost" id="itemModalCancel">Cancel</button>
+                <button class="action-btn primary" id="itemModalSave">Save Item</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="src/js/faq.js"></script>
+</body>
+</html>

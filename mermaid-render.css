@@ -1,0 +1,11 @@
+.mermaid,
+.mermaid svg,
+.mermaid svg text,
+.mermaid svg foreignObject div,
+.mermaid .node .label,
+.mermaid .edgeLabel,
+.mermaid .cluster-label,
+.flowchart .label,
+.flowchart .nodeLabel {
+    font-family: "Noto Sans CJK SC", "Noto Sans CJK TC", "WenQuanYi Zen Hei", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif !important;
+}

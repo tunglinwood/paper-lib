@@ -8,6 +8,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head>
 <meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <meta name="generator" content="pdf2htmlEX"/>
 <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1"/>
 """
@@ -50,6 +51,26 @@ $css
 body.sidebar-open #paper-sidebar-toggle {
   left: 258px;
 }
+
+/* Responsive scaling: make pages fit narrow viewports */
+@media screen and (max-width: 1030px) {
+  #page-container {
+    overflow-x: hidden;
+  }
+  .pf {
+    transform-origin: top left;
+    margin: 0 0 0 0 !important;
+    box-shadow: none !important;
+  }
+}
+
+@media screen and (min-width: 1031px) {
+  .pf {
+    transform: none !important;
+    margin-bottom: 13px !important;
+  }
+}
+
 </style>
 """
 
@@ -108,6 +129,8 @@ $pages
 ############
 # Paper Library extras
 """
+<link rel="stylesheet" href="/src/css/paper-reader.css"/>
+<script type="module" src="/src/js/paper-reader.js"></script>
 <script type="module" src="/src/js/download-button.js?v=4"></script>
 <script type="text/javascript">
 (function () {
@@ -119,6 +142,42 @@ $pages
     document.body.classList.toggle('sidebar-open', open);
     btn.textContent = open ? '✕ Close' : '☰ Outline';
   });
+})();
+</script>
+
+<script type="text/javascript">
+(function () {
+  function applyResponsiveScale() {
+    var container = document.getElementById('page-container');
+    if (!container) return;
+    var pages = container.querySelectorAll('.pf');
+    if (!pages.length) return;
+    var containerWidth = container.clientWidth;
+    var maxNaturalWidth = 0;
+    for (var i = 0; i < pages.length; i++) {
+      maxNaturalWidth = Math.max(maxNaturalWidth, pages[i].offsetWidth);
+    }
+    if (!maxNaturalWidth || maxNaturalWidth <= containerWidth) {
+      for (var i = 0; i < pages.length; i++) {
+        pages[i].style.transform = '';
+        pages[i].style.marginBottom = '';
+      }
+      return;
+    }
+    var scale = containerWidth / maxNaturalWidth;
+    for (var i = 0; i < pages.length; i++) {
+      var h = pages[i].offsetHeight;
+      pages[i].style.transform = 'scale(' + scale.toFixed(5) + ')';
+      pages[i].style.marginBottom = '-' + (h * (1 - scale)).toFixed(2) + 'px';
+    }
+  }
+
+  window.addEventListener('resize', applyResponsiveScale);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyResponsiveScale);
+  } else {
+    applyResponsiveScale();
+  }
 })();
 </script>
 </body>

@@ -17,11 +17,28 @@ papers.db-wal
 papers.db-shm
 
 # Large binary data
-archive/
+# Ignore generated paper HTMLs, PDFs and other archive contents
+archive/*
+!archive/_unsorted/
+archive/_unsorted/*
+!archive/_unsorted/Library/
+archive/_unsorted/Library/*
+!archive/_unsorted/Library/01_curated/
+archive/_unsorted/Library/01_curated/*
+archive/_unsorted/Library/01_curated/html/
+archive/_unsorted/Library/01_curated/original/
+archive/**/*.pdf
 pdf2htmlEX/
 data/
 paper-lib-data.zip
 paper-lib-data-part-*
+
+# Chat exports & runtime artifacts
+chat_exports/
+logs/
+papers.db.bak_*
+prettify.log
+backend.log
 
 # Tool data
 .claude/
@@ -47,4 +64,5 @@ Thumbs.db
 *~
 users.db
 cert/
-sha256_*.html
+# Old root-level generated HTML artifacts
+/sha256_*.html

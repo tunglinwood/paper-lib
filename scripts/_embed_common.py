@@ -3,15 +3,15 @@
 Shared embedding utilities for paper embedding scripts.
 Used by embed_all_papers.py and embed_new_paper.py.
 """
+import json
 import os
-import re
-import sqlite3
 import time
 from pathlib import Path
 
 import psycopg2
 import requests
-from crawl4ai.processors.pdf.processor import NaivePDFProcessorStrategy
+
+from extract_text import extract_paper_text
 
 # --- Configuration ---
 EMBED_BASE = os.getenv("EMBED_BASE_URL", "http://174.1.21.3:8001/v1")
@@ -32,6 +32,8 @@ CHUNK_SIZE = 50000
 
 def get_paper_from_db(paper_id: str) -> dict | None:
     """Look up paper metadata from SQLite database."""
+    import sqlite3
+
     conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row
     try:
@@ -40,7 +42,6 @@ def get_paper_from_db(paper_id: str) -> dict | None:
         conn.close()
     if not row:
         return None
-    import json
     d = dict(row)
     for field in ("authors", "tags"):
         if isinstance(d.get(field), str):
@@ -49,24 +50,6 @@ def get_paper_from_db(paper_id: str) -> dict | None:
             except (json.JSONDecodeError, TypeError):
                 d[field] = []
     return d
-
-
-def extract_pdf_text(pdf_path: str, max_pages: int = 50) -> str:
-    """Extract full text from PDF using crawl4ai NaivePDFProcessorStrategy."""
-    strategy = NaivePDFProcessorStrategy(extract_images=False, save_images_locally=False)
-    result = strategy.process_batch(Path(pdf_path))
-
-    texts = []
-    for page in result.pages[:max_pages]:
-        raw = page.raw_text.strip()
-        if raw:
-            cleaned = raw.replace("�", "").replace("\x00", "")
-            cleaned = "".join(c for c in cleaned if not (0xD800 <= ord(c) <= 0xDFFF))
-            cleaned = re.sub(r"\s+", " ", cleaned).strip()
-            if cleaned:
-                texts.append(cleaned)
-
-    return "\n\n".join(texts)
 
 
 def get_embedding(text: str) -> list[float] | None:
@@ -140,3 +123,77 @@ def get_existing_ids(conn) -> set[str]:
     with conn.cursor() as cur:
         cur.execute("SELECT paper_id FROM paper_embeddings")
         return {row[0] for row in cur.fetchall()}
+
+
+# --- FAQ embeddings helpers ---
+
+
+def ensure_faq_embeddings_table(conn):
+    """Create the faq_embeddings table if it doesn't exist."""
+    with conn.cursor() as cur:
+        cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS faq_embeddings (
+                chunk_id SERIAL PRIMARY KEY,
+                item_id INTEGER NOT NULL,
+                question TEXT,
+                chunk_text TEXT,
+                embedding VECTOR(3840),
+                updated_at TIMESTAMP DEFAULT NOW()
+            )
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_faq_embeddings_item_id
+            ON faq_embeddings (item_id)
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_faq_embeddings_vector
+            ON faq_embeddings USING ivfflat (embedding vector_l2_ops)
+        """)
+    conn.commit()
+
+
+def delete_faq_embeddings(conn):
+    """Remove all FAQ embeddings."""
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM faq_embeddings")
+    conn.commit()
+
+
+def upsert_faq_embedding(conn, item_id: int, question: str, chunk_text: str, embedding: list[float] | None):
+    """Insert a single FAQ chunk embedding."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO faq_embeddings (item_id, question, chunk_text, embedding, updated_at)
+            VALUES (%s, %s, %s, %s, NOW())
+            """,
+            (item_id, question, chunk_text, embedding),
+        )
+    conn.commit()
+
+
+def search_faq_embeddings(conn, query_vec: list[float], top_k: int = 20):
+    """Return top-k FAQ chunks by L2 distance to query vector."""
+    vec_str = "[" + ",".join(str(v) for v in query_vec) + "]"
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT chunk_id, item_id, question, chunk_text, embedding <=> %s::vector AS distance
+            FROM faq_embeddings
+            WHERE embedding IS NOT NULL
+            ORDER BY distance ASC
+            LIMIT %s
+            """,
+            (vec_str, top_k),
+        )
+        results = []
+        for row in cur.fetchall():
+            results.append({
+                "chunk_id": row[0],
+                "item_id": row[1],
+                "question": row[2],
+                "chunk_text": row[3],
+                "distance": float(row[4]),
+            })
+    return results

@@ -9,7 +9,8 @@ import re
 import sqlite3
 from pathlib import Path
 from bs4 import BeautifulSoup
-from crawl4ai.processors.pdf.processor import NaivePDFProcessorStrategy
+
+from extract_text import extract_pdf_text, extract_html_text
 
 # Resolve paths relative to project root
 ROOT = Path(__file__).parent
@@ -36,20 +37,7 @@ def extract_first_page_pymupdf(pdf_path):
 
 def extract_first_text_from_html(html_path):
     """Extract text from the first part of a pdf2htmlEX HTML file."""
-    html = html_path.read_text(encoding="utf-8", errors="ignore")
-    soup = BeautifulSoup(html, "html.parser")
-    for tag in soup(["script", "style", "noscript"]):
-        tag.decompose()
-    text = soup.get_text(separator="\n")
-    lines = []
-    for line in text.splitlines():
-        line = line.strip()
-        if line:
-            line = re.sub(r"\s+", " ", line)
-            lines.append(line)
-    full = "\n".join(lines)
-    full = "".join(c for c in full if not (0xD800 <= ord(c) <= 0xDFFF))
-    return full.replace("\x00", "")
+    return extract_html_text(html_path)[:3000]
 
 
 def extract_metadata(text):
@@ -145,8 +133,6 @@ def process_papers():
 
     print(f"Total papers: {len(paper_dicts)}")
 
-    strategy = NaivePDFProcessorStrategy(extract_images=False, save_images_locally=False)
-
     updated_count = 0
     error_count = 0
     skipped_count = 0
@@ -181,11 +167,9 @@ def process_papers():
             if source_type == "html":
                 first_text = extract_first_text_from_html(source_path)[:2000]
             else:
-                try:
-                    result = strategy.process_batch(Path(source_path))
-                    first_text = result.pages[0].raw_text if result.pages else ''
-                except Exception:
-                    print(f"  crawl4ai failed, falling back to PyMuPDF")
+                first_text = extract_pdf_text(source_path, max_pages=1)[:2000]
+                if not first_text:
+                    print(f"  pypdf failed, falling back to PyMuPDF")
                     first_text = extract_first_page_pymupdf(source_path)
             if not first_text:
                 print(f"  SKIP: no text")

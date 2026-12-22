@@ -127,3 +127,56 @@ export async function extractPdfMetadata(base64) {
     });
     return resp.json();
 }
+
+// --- FAQ API ---
+
+export async function fetchFaq() {
+    const resp = await apiFetch(`${API_BASE}/api/faq?_t=${Date.now()}`);
+    return resp.json();
+}
+
+export async function searchFaq(query, top_k = 5) {
+    const resp = await apiFetch(`${API_BASE}/api/faq/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, top_k }),
+    });
+    return resp.json();
+}
+
+export async function updateFaq(markdown) {
+    const resp = await apiFetch(`${API_BASE}/api/faq/update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ markdown }),
+    });
+    return resp.json();
+}
+
+export async function updateFaqItem(itemId, payload) {
+    const resp = await apiFetch(`${API_BASE}/api/faq/items/${itemId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Save item failed');
+    return data;
+}
+
+export async function createFaqItem(payload) {
+    const resp = await apiFetch(`${API_BASE}/api/faq/items`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Add item failed');
+    return data;
+}
+
+export async function searchFaqReferences(q) {
+    const resp = await apiFetch(`${API_BASE}/api/faq/references/autocomplete?q=${encodeURIComponent(q)}`);
+    if (!resp.ok) throw new Error('Reference search failed');
+    return resp.json();
+}

@@ -197,9 +197,29 @@ async def require_admin(user: Optional[dict] = Depends(get_current_user)) -> dic
     return user
 
 
+def set_user_admin(username: str, is_admin: bool = True):
+    """Grant or revoke admin rights for a user."""
+    conn = get_auth_db()
+    try:
+        conn.execute(
+            "UPDATE users SET is_admin = ? WHERE username = ?",
+            (1 if is_admin else 0, username),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 # --- Default admin seed ---
 def ensure_default_admin():
-    """Create a default admin user if no users exist."""
+    """Create a default admin user if no users exist.
+
+    Only applies when LOCAL_AUTH_ENABLED=true; with LDAP-only authentication
+    no local accounts should exist.
+    """
+    local_auth_enabled = os.getenv("LOCAL_AUTH_ENABLED", "false").lower() in ("true", "1", "yes")
+    if not local_auth_enabled:
+        return
     conn = get_auth_db()
     try:
         count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]

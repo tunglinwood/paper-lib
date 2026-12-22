@@ -50,6 +50,16 @@ CREATE TABLE IF NOT EXISTS views (
 CREATE INDEX IF NOT EXISTS idx_views_paper_id ON views(paper_id);
 CREATE INDEX IF NOT EXISTS idx_views_ts ON views(ts);
 
+CREATE TABLE IF NOT EXISTS paper_insights (
+    paper_id TEXT PRIMARY KEY,
+    en_json TEXT NOT NULL,
+    zh_json TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now')),
+    FOREIGN KEY (paper_id) REFERENCES papers(paper_id)
+);
+CREATE INDEX IF NOT EXISTS idx_paper_insights_paper_id ON paper_insights (paper_id);
+
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT UNIQUE NOT NULL,
@@ -61,6 +71,17 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+
+-- FAQ reference pool for editor autocomplete (stored in papers.db).
+-- ref_text is the bare citation (markdown link wrapper stripped); url holds
+-- the library/PubMed link when known.
+CREATE TABLE IF NOT EXISTS faq_references (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ref_text TEXT NOT NULL UNIQUE,
+    url TEXT,
+    use_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 AUTH_SCHEMA = """
@@ -75,6 +96,28 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+
+CREATE TABLE IF NOT EXISTS paper_chat_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    paper_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    messages_json TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_paper_chat_sessions_user_paper ON paper_chat_sessions(user_id, paper_id);
+CREATE INDEX IF NOT EXISTS idx_paper_chat_sessions_updated_at ON paper_chat_sessions(updated_at);
+
+-- Legacy migration: one-time copy from the old single-conversation table.
+CREATE TABLE IF NOT EXISTS _paper_chat_history_migrated (
+    user_id INTEGER PRIMARY KEY,
+    paper_id TEXT NOT NULL,
+    migrated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 """
 
 
@@ -103,6 +146,18 @@ def init_db():
     # Add html_path column for pdf2htmlEX output (idempotent)
     try:
         conn.execute("ALTER TABLE papers ADD COLUMN html_path TEXT")
+    except sqlite3.OperationalError:
+        pass  # Column already exists
+
+    # Add full_text column for extracted paper text (idempotent)
+    try:
+        conn.execute("ALTER TABLE papers ADD COLUMN full_text TEXT")
+    except sqlite3.OperationalError:
+        pass  # Column already exists
+
+    # Add markdown_path column for Docling output (idempotent)
+    try:
+        conn.execute("ALTER TABLE papers ADD COLUMN markdown_path TEXT")
     except sqlite3.OperationalError:
         pass  # Column already exists
     conn.close()

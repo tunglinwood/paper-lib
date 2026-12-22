@@ -60,6 +60,30 @@ const server = Bun.serve({
       });
     }
 
+    // Serve FAQ editor at /faq or /faq/
+    if (url.pathname === "/faq" || url.pathname === "/faq/") {
+      const faqFile = Bun.file("./faq.html");
+      if (await faqFile.exists()) {
+        return new Response(faqFile, { headers: { "Content-Type": "text/html" } });
+      }
+    }
+
+    // Redirect old /faq.html bookmark to /faq
+    if (url.pathname === "/faq.html") {
+      return new Response(null, {
+        status: 301,
+        headers: { Location: "/faq" },
+      });
+    }
+
+    // The standalone items editor was removed; /items now redirects to /faq
+    if (url.pathname === "/items" || url.pathname === "/items/" || url.pathname === "/items.html") {
+      return new Response(null, {
+        status: 301,
+        headers: { Location: "/faq" },
+      });
+    }
+
     // Serve login app at /login or /login/
     if (url.pathname === "/login" || url.pathname === "/login/") {
       const loginFile = Bun.file("./login.html");
