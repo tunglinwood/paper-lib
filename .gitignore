@@ -66,3 +66,20 @@ users.db
 cert/
 # Old root-level generated HTML artifacts
 /sha256_*.html
+
+# ── 本地运行产物与敏感配置（TEAM-563 补充）────────────────────────
+.npm-cache/
+.local/
+.config/
+properties/
+data/
+*.db
+*.db-wal
+*.db-shm
+*.bak
+*.bak.*
+ecosystem.config.local.cjs
+mcp/.venv/
+# 注意：ecosystem.config.cjs 仍被 deploy/setup-*.sh 用于 pm2 start，
+# 仓库内只能保留占位符；线上含真实 MCP_TOKEN 的副本在 /home/huapad/paper-lib，
+# 已用 git update-index --skip-worktree 防止误提交。
