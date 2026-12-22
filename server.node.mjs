@@ -168,18 +168,37 @@ const server = http.createServer(async (req, res) => {
     }
 
     const pathname = decodeURIComponent(url.pathname);
-    const filePath = path.join(__dirname, pathname === "/" ? "index.html" : pathname);
-    const resolvedPath = path.resolve(filePath);
     const rootPath = path.resolve(__dirname);
 
-    if (!resolvedPath.startsWith(rootPath)) {
+    const SAFE_STATIC_EXTENSIONS = new Set([
+      ".html", ".js", ".css", ".png", ".jpg", ".jpeg", ".gif",
+      ".svg", ".ico", ".woff", ".woff2", ".ttf"
+    ]);
+
+    // TEAM-560: reject any path segment starting with "." (blocks .env, .git/*, etc.)
+    if (pathname.split("/").some((seg) => seg.startsWith("."))) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("Not Found");
+      return;
+    }
+
+    const filePath = path.join(__dirname, pathname === "/" ? "index.html" : pathname);
+    const resolvedPath = path.resolve(filePath);
+
+    if (resolvedPath !== rootPath && !resolvedPath.startsWith(rootPath + path.sep)) {
       res.writeHead(403, { "Content-Type": "text/plain" });
       res.end("Forbidden");
       return;
     }
 
     if (fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isFile()) {
-      serveFile(res, resolvedPath);
+      const ext = path.extname(resolvedPath).toLowerCase();
+      if (SAFE_STATIC_EXTENSIONS.has(ext)) {
+        serveFile(res, resolvedPath);
+        return;
+      }
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("Not Found");
       return;
     }
 
