@@ -71,7 +71,6 @@ cert/
 .npm-cache/
 .local/
 .config/
-properties/
 data/
 *.db
 *.db-wal
