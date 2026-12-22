@@ -25,7 +25,10 @@ from fastapi import FastAPI, Request, UploadFile, File, HTTPException, Query, De
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse, Response, StreamingResponse
 
-load_dotenv()
+# TEAM-563: .env 已迁出 webroot（/home/huapad/paper-lib-secrets/.env），
+# 避免静态路由闸门一旦回退就再次直出密钥；文件缺失时回退到工作目录查找。
+_ENV_FILE = Path(os.environ.get("PAPER_LIB_ENV_FILE", "/home/huapad/paper-lib-secrets/.env"))
+load_dotenv(_ENV_FILE if _ENV_FILE.is_file() else None)
 
 from db import get_db, get_auth_db, init_db, row_to_dict
 from auth import (
