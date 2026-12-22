@@ -3900,10 +3900,23 @@ async def serve_chat_pdf(export_id: str):
 
 @app.get("/{full_path:path}")
 async def serve_static(full_path: str, request: Request):
-    """Serve static files; paper files under /archive/ are now public."""
-    file_path = ROOT / full_path
-    if file_path.is_file():
-        ext = file_path.suffix
-        content_type = MIME_TYPES.get(ext, "application/octet-stream")
-        return _file_response(file_path, content_type)
-    raise HTTPException(status_code=404, detail="Not Found")
+    """Serve public paper files under /archive/ only.
+
+    Hardened 2026-12-22 (TEAM-560): the fallback used to serve ANY file on
+    disk under ROOT (e.g. /.env, /.git/HEAD, /papers.db). Only /archive/** is
+    public now; every other path is handled by the explicit routes above.
+    """
+    segments = [seg for seg in full_path.split("/") if seg]
+    if not segments or segments[0] != "archive":
+        raise HTTPException(status_code=404, detail="Not Found")
+    if any(seg.startswith(".") for seg in segments):
+        raise HTTPException(status_code=404, detail="Not Found")
+    archive_root = (ROOT / "archive").resolve()
+    file_path = (ROOT / "archive" / "/".join(segments[1:])).resolve()
+    if str(file_path) != str(archive_root) and not str(file_path).startswith(str(archive_root) + os.sep):
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+    ext = file_path.suffix
+    content_type = MIME_TYPES.get(ext, "application/octet-stream")
+    return _file_response(file_path, content_type)
