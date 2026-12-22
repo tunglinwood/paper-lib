@@ -67,6 +67,12 @@ cert/
 # Old root-level generated HTML artifacts
 /sha256_*.html
 
+.cache/
+logs/
+chat_exports/
+papers.db
+papers.db-wal
+papers.db-shm
 # ── 本地运行产物与敏感配置（TEAM-563 补充）────────────────────────
 .npm-cache/
 .local/
