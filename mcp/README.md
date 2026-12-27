@@ -65,19 +65,26 @@
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-轮换步骤（只影响 MCP 进程，不触碰后端/前端）：
+轮换步骤（只影响 MCP 进程，不触碰后端/前端）。**顺序不可调换**：
 
 ```bash
 # 1. 备份线上 pm2 配置
 cp -a /home/huapad/paper-lib/ecosystem.config.cjs \
       /home/huapad/paper-lib/ecosystem.config.cjs.bak-$(date +%F-%H%M%S)
 # 2. 编辑 /home/huapad/paper-lib/ecosystem.config.cjs 中 paper-lib-mcp 的 env.MCP_TOKEN（仅改这一个值）
-# 3. 只重启 MCP app，让新 env 生效（不要 restart all / reload all）
+# 3. 删除并按新配置重启该 app（只动 MCP，不要 restart all / reload all）
 export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH
-pm2 restart paper-lib-mcp --update-env
+export MCP_TOKEN="<新令牌>"          # 明文不入库、不入文档
+pm2 delete paper-lib-mcp
+pm2 start /home/huapad/paper-lib/ecosystem.config.cjs --only paper-lib-mcp
+# 4. 固化进程列表（必做；否则 PM2 daemon 重启后仍按旧配置拉起）
 pm2 save
-# 4. 用新令牌验证：无令牌 401，旧令牌 403，新令牌 200
+# 5. 用新令牌验证：无令牌 401，旧令牌 403，新令牌 200（三者齐备才算成功）
 ```
+
+> ⚠️ **不要用 `pm2 restart paper-lib-mcp --update-env`**：它复用 PM2 daemon 内存里的旧 env，**不会重读 ecosystem 文件中的 env** —— 执行后进程仍持有旧 `MCP_TOKEN`，轮换静默不生效、旧令牌继续可用、且无任何报错（TEAM-560 实测证伪）。必须用上面的 `pm2 delete` + `pm2 start … --only` + `pm2 save`。
+>
+> ⚠️ 轮换后还需同步更新引用本端点的 FastGPT 工具集 Authorization，否则 FastGPT 侧调用会 403。
 
 ---
 
@@ -283,6 +290,8 @@ pm2 save
   `cwd=/home/huapad/paper-lib/mcp`，`script=server.py`，`interpreter=/home/huapad/paper-lib/mcp/.venv/bin/python`。
 - 仓库内 `ecosystem.config.cjs` 同步保留同一条目，但 `env.MCP_TOKEN` 为占位符（**真实令牌只在线上机器的配置文件里**）。
 - 启动时**不会**执行 `uv sync` / `pip install` / `npm install`，只运行现有 venv 中的 `server.py`。
+- **`paper-lib-frontend` 不在这台机**：它跑在前端机 **`10.8.14.33`**（nginx `:443` → `:3000` 的 node 静态服务），与本机 `10.8.8.28` 的 PM2 无关。
+  本机 `10.8.8.28` 的 PM2 只有 `paper-lib-backend` 与 `paper-lib-mcp` 两个 app，**本机不跑前端**。
 
 ---
 
@@ -291,7 +300,7 @@ pm2 save
 ```bash
 export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH
 
-pm2 ls                                    # 查看全部 app（paper-lib-backend / paper-lib-frontend / paper-lib-mcp）
+pm2 ls                                    # 查看本机 app（paper-lib-backend / paper-lib-mcp；前端在 10.8.14.33）
 pm2 describe paper-lib-mcp                # 查看 MCP app 详情（状态、重启次数、cwd、日志路径）
 pm2 logs paper-lib-mcp --lines 50         # 查看 MCP 日志
 pm2 logs paper-lib-mcp --lines 50 --err   # 只看错误日志
